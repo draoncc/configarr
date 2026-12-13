@@ -1,0 +1,87 @@
+# PROTOTYPE — throwaway. Ticket: Seerr YAML config shape (.scratch/seerr-support/issues/04-seerr-yaml-config-shape.md)
+# Round 2: variant C (hybrid), Prowlarr-style. Curated snake_case keys only where configarr
+# resolves or interprets a value; everything else passes through under the exact key the
+# Seerr API expects (`main_settings:` / `fields:`), whatever its casing.
+# Fixed by earlier tickets: self-contained arr servers (url + api_key), names not IDs,
+# `name` identity, single `url` split into host/port/ssl/base, `is_4k` + `default`, external_url.
+# Media-server credentials/secrets flow is still fog: `api_key` below is a placeholder.
+
+seerr:
+  main:
+    base_url: http://seerr:5055
+    api_key: !secret SEERR_API_KEY
+
+    # POST /settings/main (deep merge). Pure passthrough, API keys verbatim.
+    # Only listed keys are diffed. apiKey / mediaServerType rejected here (owned elsewhere).
+    main_settings:
+      applicationTitle: Seerr
+      applicationUrl: https://requests.example.com
+      defaultPermissions: 32          # raw bitmask
+      partialRequestsEnabled: true
+      defaultQuotas:
+        movie: { quotaLimit: 10, quotaDays: 7 }
+
+    # `type` sets main.mediaServerType. Absent block = media server untouched.
+    media_server:
+      type: jellyfin                  # jellyfin | emby | plex
+      url: http://jellyfin:8096       # split into ip/port/useSsl/urlBase
+      external_url: https://jellyfin.example.com
+      api_key: !secret JELLYFIN_API_KEY   # placeholder: secrets flow still fog
+      libraries:                      # full enabled set after library/sync; unlisted → disabled.
+        - Movies                      # omit key → libraries untouched
+        - Shows
+      fields: {}                      # passthrough: jellyfinForgotPasswordUrl, webAppUrl (plex), …
+
+    radarr_servers:
+      data:
+        - name: Radarr                # identity
+          url: http://radarr:7878
+          external_url: https://radarr.example.com
+          api_key: !secret RADARR_API_KEY
+          active_profile: HD-1080p    # resolved via /test
+          active_directory: /movies   # validated via /test
+          tags: [seerr]               # resolved via /test, not created
+          is_4k: false
+          default: true
+          fields:                     # passthrough DVR props, API keys verbatim
+            minimumAvailability: released   # toEnumOrThrow
+            syncEnabled: true
+            preventSearch: false
+            tagRequests: false
+      delete_unmanaged: { enabled: false, ignore: [] }
+
+    sonarr_servers:
+      data:
+        - name: Sonarr
+          url: http://sonarr:8989
+          api_key: !secret SONARR_API_KEY
+          active_profile: WEB-1080p
+          active_directory: /tv
+          anime_profile: WEB-1080p
+          anime_directory: /anime
+          anime_tags: [anime]
+          default: true
+          fields:
+            seriesType: standard
+            animeSeriesType: anime
+            enableSeasonFolders: true
+            monitorNewItems: all
+      delete_unmanaged: { enabled: false }
+
+    # List like arr `notifications`; `type` is identity (one entry per agent, Zod-unique).
+    notifications:
+      data:
+        - type: discord
+          enabled: true
+          embed_poster: true
+          events: [media_pending, media_approved, media_available, media_failed]  # names → bitmask
+          fields:                     # passthrough → agent `options`, API keys verbatim (arr notifications use `fields:` too)
+            webhookUrl: !secret DISCORD_WEBHOOK
+            botUsername: Seerr
+        - type: webhook
+          enabled: true
+          events: [media_available]
+          fields:
+            webhookUrl: https://ops.example.com/seerr
+            jsonPayload: '{"subject": "{{subject}}"}'   # configarr handles base64
+      delete_unmanaged: { enabled: false }   # semantics (disable vs leave): ticket 06
